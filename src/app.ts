@@ -15,31 +15,61 @@ import { errorHandler, failure, success } from './utils/response.js';
 export const app = express();
 
 // CORS configuration
+function normalizeOrigin(value: string): string {
+  const cleaned = value
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/\/+$/, '');
+
+  if (!cleaned) return '';
+
+  try {
+    return new URL(cleaned).origin;
+  } catch {
+    return cleaned;
+  }
+}
+
 const allowedOrigins = (
   process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000'
 )
   .split(',')
-  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .map(normalizeOrigin)
   .filter(Boolean);
 
 function isAllowedOrigin(origin?: string): boolean {
   if (!origin) return false;
 
+  const normalized = normalizeOrigin(origin);
+
   // Exact origins configured in Vercel
-  if (allowedOrigins.includes(origin)) {
+  if (allowedOrigins.includes(normalized)) {
     return true;
   }
 
   try {
-    const url = new URL(origin);
+    const url = new URL(normalized);
+
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      !process.env.VERCEL &&
+      (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
 
     if (url.protocol !== 'https:') {
       return false;
     }
 
-    // Allow only preview deployments belonging to Pelita project
-    return /^pelita-[a-z0-9]+-sabilmalik915-wqs-projects\.vercel\.app$/.test(
-      url.hostname
+    // Allow Pelita Vercel deployments (production & preview)
+    return (
+      /^pelita-[a-z0-9-]+-sabilmalik915-wqs-projects\.vercel\.app$/.test(
+        url.hostname,
+      ) ||
+      /^frontend-web-pelitaadmin(?:-[a-z0-9-]+)?\.vercel\.app$/.test(
+        url.hostname,
+      )
     );
   } catch {
     return false;
@@ -92,7 +122,8 @@ app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
 // API homepage
-app.get('/api', (req, res) => {
+app.get(['/', '/api'], (req, res) => {
+  const frontendUrl = allowedOrigins[0] ?? 'http://localhost:3000';
   const acceptsHtml = req.get('accept')?.split(',').some((contentType) =>
     contentType.split(';', 1)[0]?.trim() === 'text/html',
   );
@@ -119,10 +150,10 @@ app.get('/api', (req, res) => {
       <p>Alamat ini untuk layanan backend, bukan halaman aplikasi. Buka frontend PELITA untuk masuk dan menggunakan sistem.</p>
       ${process.env.DATABASE_URL ? '' : '<p><strong>Database belum dikonfigurasi.</strong> Isi DATABASE_URL di backend/.env, jalankan migrasi dan seed admin, lalu mulai ulang backend agar login dapat digunakan.</p>'}
       <div class="actions">
-        <a href="http://localhost:3000/login">Buka aplikasi PELITA</a>
+        <a href="${frontendUrl}/login">Buka aplikasi PELITA</a>
         <a class="secondary" href="/api/health">Cek status API</a>
       </div>
-      <p>API tersedia di <code>/api/auth</code>, <code>/api/peserta</code>, <code>/api/jadwal</code>, <code>/api/antrean</code>, <code>/api/pemeriksaan</code>, dan <code>/api/rekapitulasi</code>.</p>
+      <p>API tersedia di <code>/api/auth</code>, <code>/api/admin</code>, <code>/api/peserta</code>, <code>/api/jadwal</code>, <code>/api/antrean</code>, <code>/api/pemeriksaan</code>, dan <code>/api/rekapitulasi</code>.</p>
     </main>
   </body>
 </html>`);
@@ -131,9 +162,10 @@ app.get('/api', (req, res) => {
   return success(res, {
     status: 'ok',
     health: '/api/health',
-    frontend: 'http://localhost:3000/login',
+    frontend: `${frontendUrl}/login`,
     endpoints: [
       '/api/auth',
+      '/api/admin',
       '/api/peserta',
       '/api/jadwal',
       '/api/antrean',
@@ -144,7 +176,7 @@ app.get('/api', (req, res) => {
 });
 
 // Health check
-app.get('/api/health', (_req, res) => {
+app.get(['/health', '/api/health'], (_req, res) => {
   const databaseConfigured = Boolean(process.env.DATABASE_URL);
 
   if (!databaseConfigured) {
