@@ -50,10 +50,13 @@ export async function createToken(user: AuthUser) {
     .sign(secretKey());
 }
 
+const isProduction =
+  process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+
 export const sessionCookieOptions = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  secure: isProduction,
+  sameSite: (isProduction ? 'none' : 'lax') as 'none' | 'lax',
   maxAge: sessionDurationSeconds * 1000,
   path: '/',
 };
@@ -72,11 +75,11 @@ export async function authenticate(
   const authorization = req.get('authorization');
 
   const bearerToken = authorization?.startsWith('Bearer ')
-    ? authorization.slice(7)
+    ? authorization.slice(7).trim() || undefined
     : undefined;
 
   const token =
-    req.cookies?.[sessionCookieName] ?? bearerToken;
+    bearerToken ?? req.cookies?.[sessionCookieName];
 
   if (!token) {
     return failure(res, 'Authentication required', 401);

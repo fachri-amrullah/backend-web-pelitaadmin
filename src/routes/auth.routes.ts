@@ -89,6 +89,7 @@ router.post('/login', async (req, res, next) => {
     return success(
       res,
       {
+        token,
         user: {
           id: user.id,
           name: user.name,
@@ -236,7 +237,9 @@ router.post('/forgot-password', async (req, res, next) => {
 // ==========================================
 router.post('/logout', (_req, res) => {
   res.clearCookie(sessionCookieName, {
-    ...sessionCookieOptions,
+    httpOnly: sessionCookieOptions.httpOnly,
+    secure: sessionCookieOptions.secure,
+    sameSite: sessionCookieOptions.sameSite,
     path: '/',
   });
 
